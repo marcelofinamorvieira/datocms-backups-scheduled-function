@@ -7,6 +7,7 @@ import { createCloudflareWorker } from "../cloudflare/worker";
 
 const SHARED_SECRET = "test-shared-secret";
 process.env.DATOCMS_BACKUPS_SHARED_SECRET = SHARED_SECRET;
+process.env.CRON_SECRET = SHARED_SECRET;
 
 const createResult = (status: "executed" | "failed") => ({
   scheduler: {
@@ -44,6 +45,67 @@ const createResult = (status: "executed" | "failed") => ({
 
 const withAuthHeaders = () => ({
   "x-datocms-backups-auth": SHARED_SECRET,
+});
+
+const withCronAuthHeaders = (secret = SHARED_SECRET) => ({
+  authorization: `Bearer ${secret}`,
+});
+
+test("Vercel cron GET executes with CRON_SECRET authorization", async () => {
+  let runCount = 0;
+  const handler = createScheduledBackupsHandler(async () => {
+    runCount += 1;
+    return createResult("executed");
+  });
+
+  const response = await invokeVercelStyleHandler(handler, {
+    method: "GET",
+    body: undefined,
+    headers: withCronAuthHeaders(),
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(runCount, 1);
+  assert.equal(response.headers["Access-Control-Allow-Methods"], "GET,POST,OPTIONS");
+});
+
+test("Vercel cron GET rejects missing or invalid authorization", async () => {
+  let runCount = 0;
+  const handler = createScheduledBackupsHandler(async () => {
+    runCount += 1;
+    return createResult("executed");
+  });
+
+  const missingResponse = await invokeVercelStyleHandler(handler, {
+    method: "GET",
+    body: undefined,
+  });
+  const invalidResponse = await invokeVercelStyleHandler(handler, {
+    method: "GET",
+    body: undefined,
+    headers: withCronAuthHeaders("wrong-secret"),
+  });
+
+  assert.equal(missingResponse.statusCode, 401);
+  assert.equal(invalidResponse.statusCode, 401);
+  assert.equal(runCount, 0);
+});
+
+test("Vercel cron GET reports missing CRON_SECRET configuration", async () => {
+  const previousCronSecret = process.env.CRON_SECRET;
+  delete process.env.CRON_SECRET;
+  const handler = createScheduledBackupsHandler(async () => createResult("executed"));
+
+  const response = await invokeVercelStyleHandler(handler, {
+    method: "GET",
+    body: undefined,
+    headers: withCronAuthHeaders(),
+  });
+
+  process.env.CRON_SECRET = previousCronSecret;
+  assert.equal(response.statusCode, 500);
+  const payload = JSON.parse(response.body);
+  assert.equal(payload.error.code, "MISSING_CRON_SECRET_CONFIG");
 });
 
 test("scheduled backups API returns 500 when at least one cadence fails", async () => {

@@ -15,7 +15,7 @@ export const DEFAULT_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,OPTIONS,POST",
   "Access-Control-Allow-Headers":
-    "Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, X-Datocms-Backups-Auth",
+    "Accept, Accept-Version, Authorization, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, X-Datocms-Backups-Auth",
 };
 
 export const buildErrorEnvelope = (code: string, message: string) => {

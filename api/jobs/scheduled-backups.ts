@@ -3,6 +3,10 @@ import {
   runScheduledBackups,
   type ScheduledBackupsRunResult,
 } from "../../services/backupService";
+import {
+  validateBackupsSharedSecret,
+  validateVercelCronSecret,
+} from "../../utils/requestAuth";
 import { createAuthenticatedJobHandler, createErrorPayload } from "./sharedJobHandler";
 
 export const createScheduledBackupsHandler = (
@@ -10,8 +14,14 @@ export const createScheduledBackupsHandler = (
 ) => {
   return createAuthenticatedJobHandler({
     runJob,
-    allowedMethods: ["POST"],
-    methodNotAllowedMessage: "Only POST and OPTIONS are supported.",
+    allowedMethods: ["GET", "POST"],
+    methodNotAllowedMessage: "Only GET, POST, and OPTIONS are supported.",
+    validateRequestAuth: (req) => {
+      const headers = req.headers as Record<string, unknown> | undefined;
+      return req.method === "GET"
+        ? validateVercelCronSecret({ headers })
+        : validateBackupsSharedSecret({ headers });
+    },
     handleSuccess: (res, result) => {
       if (hasScheduledBackupFailures(result)) {
         res.status(500).json({

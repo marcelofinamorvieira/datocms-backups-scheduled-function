@@ -32,6 +32,7 @@ export type BackupStatusSlot = {
   executionMode: "lambda_cron";
   lastBackupAt: string | null;
   nextBackupAt: string | null;
+  dueNow: boolean;
 };
 
 export type BackupStatusResult = {
@@ -578,44 +579,103 @@ const getLastRunLocalDateForCadence = ({
   return undefined;
 };
 
-const isCadenceScheduledOnDate = ({
+const getNextScheduledLocalDateAfter = ({
   cadence,
   anchorLocalDate,
-  localDate,
+  afterLocalDate,
 }: {
   cadence: BackupCadence;
   anchorLocalDate: string;
-  localDate: string;
-}): boolean => {
-  if (!parseLocalDateKey(anchorLocalDate) || !parseLocalDateKey(localDate)) {
-    return cadence === "daily";
-  }
-
-  if (compareDateKeys(localDate, anchorLocalDate) < 0) {
-    return false;
+  afterLocalDate: string;
+}): string => {
+  if (
+    !parseLocalDateKey(anchorLocalDate) ||
+    !parseLocalDateKey(afterLocalDate) ||
+    compareDateKeys(afterLocalDate, anchorLocalDate) < 0
+  ) {
+    return anchorLocalDate;
   }
 
   if (cadence === "daily") {
-    return true;
+    return addDaysToDateKey(afterLocalDate, 1);
   }
 
   if (cadence === "weekly" || cadence === "biweekly") {
     const interval = cadence === "weekly" ? 7 : 14;
-    const diffDays = getDayDiff(anchorLocalDate, localDate);
-    return diffDays >= 0 && diffDays % interval === 0;
+    const diffDays = getDayDiff(anchorLocalDate, afterLocalDate);
+    const elapsedIntervals = Math.floor(diffDays / interval) + 1;
+    return addDaysToDateKey(anchorLocalDate, elapsedIntervals * interval);
   }
 
   const anchorParts = parseLocalDateKey(anchorLocalDate);
-  const currentParts = parseLocalDateKey(localDate);
-  if (!anchorParts || !currentParts) {
-    return false;
+  const afterParts = parseLocalDateKey(afterLocalDate);
+  if (!anchorParts || !afterParts) {
+    return anchorLocalDate;
   }
 
-  const dueDay = Math.min(
-    anchorParts.day,
-    getDaysInMonth(currentParts.year, currentParts.month),
-  );
-  return currentParts.day === dueDay;
+  const scheduledThisMonth = toLocalDateKeyFromParts({
+    year: afterParts.year,
+    month: afterParts.month,
+    day: Math.min(
+      anchorParts.day,
+      getDaysInMonth(afterParts.year, afterParts.month),
+    ),
+  });
+  if (compareDateKeys(scheduledThisMonth, afterLocalDate) > 0) {
+    return scheduledThisMonth;
+  }
+
+  const firstOfCurrentMonth = toLocalDateKeyFromParts({
+    year: afterParts.year,
+    month: afterParts.month,
+    day: 1,
+  });
+  const firstOfNextMonth = addMonthsToDateKey(firstOfCurrentMonth, 1);
+  const nextMonthParts = parseLocalDateKey(firstOfNextMonth);
+  if (!nextMonthParts) {
+    return firstOfNextMonth;
+  }
+
+  return toLocalDateKeyFromParts({
+    year: nextMonthParts.year,
+    month: nextMonthParts.month,
+    day: Math.min(
+      anchorParts.day,
+      getDaysInMonth(nextMonthParts.year, nextMonthParts.month),
+    ),
+  });
+};
+
+const getCadenceTiming = ({
+  cadence,
+  anchorLocalDate,
+  currentLocalDate,
+  lastRunLocalDate,
+}: {
+  cadence: BackupCadence;
+  anchorLocalDate: string;
+  currentLocalDate: string;
+  lastRunLocalDate?: string;
+}): { dueNow: boolean; nextDueLocalDate: string } => {
+  const validLastRunLocalDate =
+    typeof lastRunLocalDate === "string" &&
+    parseLocalDateKey(lastRunLocalDate)
+      ? lastRunLocalDate
+      : undefined;
+  const scheduleReference =
+    validLastRunLocalDate ?? addDaysToDateKey(anchorLocalDate, -1);
+  const nextScheduledLocalDate = getNextScheduledLocalDateAfter({
+    cadence,
+    anchorLocalDate,
+    afterLocalDate: scheduleReference,
+  });
+
+  return {
+    dueNow:
+      compareDateKeys(nextScheduledLocalDate, currentLocalDate) <= 0 &&
+      validLastRunLocalDate !== currentLocalDate,
+    nextDueLocalDate: nextScheduledLocalDate,
+  };
 };
 
 const isCadenceDueNow = ({
@@ -629,18 +689,12 @@ const isCadenceDueNow = ({
   currentLocalDate: string;
   lastRunLocalDate?: string;
 }): boolean => {
-  if (
-    typeof lastRunLocalDate === "string" &&
-    compareDateKeys(lastRunLocalDate, currentLocalDate) === 0
-  ) {
-    return false;
-  }
-
-  return isCadenceScheduledOnDate({
+  return getCadenceTiming({
     cadence,
     anchorLocalDate,
-    localDate: currentLocalDate,
-  });
+    currentLocalDate,
+    lastRunLocalDate,
+  }).dueNow;
 };
 
 export const isCadenceDue = isCadenceDueNow;
@@ -656,69 +710,12 @@ const getNextDueLocalDate = ({
   currentLocalDate: string;
   lastRunLocalDate?: string;
 }): string => {
-  const alreadyRanToday =
-    typeof lastRunLocalDate === "string" &&
-    compareDateKeys(lastRunLocalDate, currentLocalDate) === 0;
-
-  if (
-    !alreadyRanToday &&
-    isCadenceScheduledOnDate({ cadence, anchorLocalDate, localDate: currentLocalDate })
-  ) {
-    return currentLocalDate;
-  }
-
-  if (cadence === "daily") {
-    return addDaysToDateKey(currentLocalDate, 1);
-  }
-
-  if (cadence === "weekly" || cadence === "biweekly") {
-    const interval = cadence === "weekly" ? 7 : 14;
-    const diffDays = getDayDiff(anchorLocalDate, currentLocalDate);
-
-    if (diffDays < 0) {
-      return anchorLocalDate;
-    }
-
-    const remainder = diffDays % interval;
-    const offset = remainder === 0 ? interval : interval - remainder;
-    return addDaysToDateKey(currentLocalDate, offset);
-  }
-
-  const currentParts = parseLocalDateKey(currentLocalDate);
-  const anchorParts = parseLocalDateKey(anchorLocalDate);
-  if (!currentParts || !anchorParts) {
-    return currentLocalDate;
-  }
-
-  const dueThisMonth = toLocalDateKeyFromParts({
-    year: currentParts.year,
-    month: currentParts.month,
-    day: Math.min(anchorParts.day, getDaysInMonth(currentParts.year, currentParts.month)),
-  });
-
-  if (
-    compareDateKeys(dueThisMonth, currentLocalDate) > 0 ||
-    (compareDateKeys(dueThisMonth, currentLocalDate) === 0 && !alreadyRanToday)
-  ) {
-    return dueThisMonth;
-  }
-
-  const firstOfCurrentMonth = toLocalDateKeyFromParts({
-    year: currentParts.year,
-    month: currentParts.month,
-    day: 1,
-  });
-  const firstOfNextMonth = addMonthsToDateKey(firstOfCurrentMonth, 1);
-  const nextMonthParts = parseLocalDateKey(firstOfNextMonth);
-  if (!nextMonthParts) {
-    return firstOfNextMonth;
-  }
-
-  return toLocalDateKeyFromParts({
-    year: nextMonthParts.year,
-    month: nextMonthParts.month,
-    day: Math.min(anchorParts.day, getDaysInMonth(nextMonthParts.year, nextMonthParts.month)),
-  });
+  return getCadenceTiming({
+    cadence,
+    anchorLocalDate,
+    currentLocalDate,
+    lastRunLocalDate,
+  }).nextDueLocalDate;
 };
 
 export const getNextDueDateForCadence = getNextDueLocalDate;
@@ -1203,14 +1200,15 @@ export const getBackupStatus = async (
       now,
       timezone: context.scheduleConfig.timezone,
     });
-    const nextDueDate = enabled
-      ? getNextDueLocalDate({
+    const timing = enabled
+      ? getCadenceTiming({
           cadence,
           anchorLocalDate: context.scheduleConfig.anchorLocalDate,
           currentLocalDate,
           lastRunLocalDate,
         })
       : null;
+    const nextDueDate = timing?.nextDueLocalDate ?? null;
 
     const nextDueAt = nextDueDate
       ? toUtcDateFromLocalDateKey(nextDueDate)?.toISOString() ?? null
@@ -1221,6 +1219,7 @@ export const getBackupStatus = async (
       executionMode: "lambda_cron",
       lastBackupAt: getLatestBackupCreatedAtForScope(environments, cadence),
       nextBackupAt: nextDueAt,
+      dueNow: timing?.dueNow ?? false,
     };
 
     return accumulator;

@@ -14,6 +14,7 @@ import {
 
 const SHARED_SECRET = "test-shared-secret";
 const previousSharedSecret = process.env.DATOCMS_BACKUPS_SHARED_SECRET;
+const previousCronSecret = process.env.CRON_SECRET;
 process.env.DATOCMS_BACKUPS_SHARED_SECRET = SHARED_SECRET;
 
 const withAuthHeaders = (headers: Record<string, string> = {}) => ({
@@ -112,6 +113,7 @@ test("plugin health rejects missing auth header", async () => {
 
 test("plugin health falls back to default secret when shared secret is not configured", async () => {
   delete process.env.DATOCMS_BACKUPS_SHARED_SECRET;
+  delete process.env.CRON_SECRET;
   const response = await invokeVercelStyleHandler(pluginHealthHandler, {
     method: "POST",
     body: createValidRequestBody(),
@@ -127,10 +129,37 @@ test("plugin health falls back to default secret when shared secret is not confi
   assert.equal(payload.ok, true);
 });
 
+test("plugin health uses CRON_SECRET for fresh Vercel deployments", async () => {
+  delete process.env.DATOCMS_BACKUPS_SHARED_SECRET;
+  process.env.CRON_SECRET = SHARED_SECRET;
+
+  const response = await invokeVercelStyleHandler(pluginHealthHandler, {
+    method: "POST",
+    body: createValidRequestBody(),
+    headers: withAuthHeaders(),
+  });
+
+  process.env.DATOCMS_BACKUPS_SHARED_SECRET = SHARED_SECRET;
+  if (typeof previousCronSecret === "string") {
+    process.env.CRON_SECRET = previousCronSecret;
+  } else {
+    delete process.env.CRON_SECRET;
+  }
+
+  assert.equal(response.statusCode, 200);
+  const payload = JSON.parse(response.body);
+  assert.equal(payload.ok, true);
+});
+
 process.on("exit", () => {
   if (typeof previousSharedSecret === "string") {
     process.env.DATOCMS_BACKUPS_SHARED_SECRET = previousSharedSecret;
   } else {
     delete process.env.DATOCMS_BACKUPS_SHARED_SECRET;
+  }
+  if (typeof previousCronSecret === "string") {
+    process.env.CRON_SECRET = previousCronSecret;
+  } else {
+    delete process.env.CRON_SECRET;
   }
 });

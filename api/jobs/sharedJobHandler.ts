@@ -1,7 +1,10 @@
 import { MissingApiTokenError } from "../../services/backupService";
 import type { VercelRequest, VercelResponse } from "../../types/vercel";
 import { handleOptionsRequest, setCorsHeaders } from "../../utils/httpHandlers";
-import { validateBackupsSharedSecret } from "../../utils/requestAuth";
+import {
+  type AuthValidationResult,
+  validateBackupsSharedSecret,
+} from "../../utils/requestAuth";
 
 const DEFAULT_ALLOWED_METHODS = ["POST"] as const;
 const DEFAULT_OPTIONS_STATUS_CODE = 200;
@@ -26,6 +29,7 @@ type CreateAuthenticatedJobHandlerOptions<Result> = {
   allowedMethods?: readonly string[];
   optionsStatusCode?: number;
   methodNotAllowedMessage?: string;
+  validateRequestAuth?: (req: VercelRequest) => AuthValidationResult;
 };
 
 export const createAuthenticatedJobHandler = <Result>({
@@ -35,6 +39,7 @@ export const createAuthenticatedJobHandler = <Result>({
   allowedMethods = DEFAULT_ALLOWED_METHODS,
   optionsStatusCode = DEFAULT_OPTIONS_STATUS_CODE,
   methodNotAllowedMessage = DEFAULT_METHOD_NOT_ALLOWED_MESSAGE,
+  validateRequestAuth,
 }: CreateAuthenticatedJobHandlerOptions<Result>) => {
   return async (req: VercelRequest, res: VercelResponse) => {
     const methodsHeader = [...allowedMethods, "OPTIONS"].join(",");
@@ -52,9 +57,11 @@ export const createAuthenticatedJobHandler = <Result>({
     }
 
     try {
-      const authResult = validateBackupsSharedSecret({
-        headers: req.headers as Record<string, unknown> | undefined,
-      });
+      const authResult = validateRequestAuth
+        ? validateRequestAuth(req)
+        : validateBackupsSharedSecret({
+            headers: req.headers as Record<string, unknown> | undefined,
+          });
       if (!authResult.ok) {
         res
           .status(authResult.failure.statusCode)

@@ -14,7 +14,7 @@ export const setCorsHeaders = (
   res.setHeader("Access-Control-Allow-Methods", methods);
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, X-Datocms-Backups-Auth",
+    "Accept, Accept-Version, Authorization, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, X-Datocms-Backups-Auth",
   );
 };
 

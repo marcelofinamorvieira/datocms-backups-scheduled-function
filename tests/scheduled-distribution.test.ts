@@ -36,7 +36,7 @@ test("weekly cadence uses anchor day and 7-day intervals", () => {
       cadence: "weekly",
       anchorLocalDate: "2026-02-26",
       currentLocalDate: "2026-03-05",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2026-02-26",
     }),
     true,
   );
@@ -46,7 +46,7 @@ test("weekly cadence uses anchor day and 7-day intervals", () => {
       cadence: "weekly",
       anchorLocalDate: "2026-02-26",
       currentLocalDate: "2026-03-04",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2026-02-26",
     }),
     false,
   );
@@ -58,7 +58,7 @@ test("biweekly cadence stays anchored across month/year boundaries", () => {
       cadence: "biweekly",
       anchorLocalDate: "2025-12-25",
       currentLocalDate: "2026-01-08",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2025-12-25",
     }),
     true,
   );
@@ -68,7 +68,7 @@ test("biweekly cadence stays anchored across month/year boundaries", () => {
       cadence: "biweekly",
       anchorLocalDate: "2025-12-25",
       currentLocalDate: "2026-01-15",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2026-01-08",
     }),
     false,
   );
@@ -80,7 +80,7 @@ test("monthly cadence clamps day 31 to shorter months", () => {
       cadence: "monthly",
       anchorLocalDate: "2026-01-31",
       currentLocalDate: "2026-02-01",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2026-01-31",
     }),
     "2026-02-28",
   );
@@ -90,9 +90,80 @@ test("monthly cadence clamps day 31 to shorter months", () => {
       cadence: "monthly",
       anchorLocalDate: "2024-01-31",
       currentLocalDate: "2024-02-01",
-      lastRunLocalDate: undefined,
+      lastRunLocalDate: "2024-01-31",
     }),
     "2024-02-29",
+  );
+});
+
+test("missed weekly and biweekly cadences become due on the next daily check", () => {
+  assert.equal(
+    isCadenceDue({
+      cadence: "weekly",
+      anchorLocalDate: "2026-07-13",
+      currentLocalDate: "2026-07-21",
+      lastRunLocalDate: "2026-07-13",
+    }),
+    true,
+  );
+  assert.equal(
+    getNextDueDateForCadence({
+      cadence: "weekly",
+      anchorLocalDate: "2026-07-13",
+      currentLocalDate: "2026-07-21",
+      lastRunLocalDate: "2026-07-13",
+    }),
+    "2026-07-20",
+  );
+
+  assert.equal(
+    isCadenceDue({
+      cadence: "biweekly",
+      anchorLocalDate: "2026-07-01",
+      currentLocalDate: "2026-07-17",
+      lastRunLocalDate: "2026-07-01",
+    }),
+    true,
+  );
+});
+
+test("missed monthly cadence stays due until a successful catch-up run", () => {
+  assert.equal(
+    isCadenceDue({
+      cadence: "monthly",
+      anchorLocalDate: "2026-01-31",
+      currentLocalDate: "2026-03-02",
+      lastRunLocalDate: "2026-01-31",
+    }),
+    true,
+  );
+  assert.equal(
+    getNextDueDateForCadence({
+      cadence: "monthly",
+      anchorLocalDate: "2026-01-31",
+      currentLocalDate: "2026-03-02",
+      lastRunLocalDate: "2026-01-31",
+    }),
+    "2026-02-28",
+  );
+
+  assert.equal(
+    isCadenceDue({
+      cadence: "monthly",
+      anchorLocalDate: "2026-01-31",
+      currentLocalDate: "2026-03-02",
+      lastRunLocalDate: "2026-03-02",
+    }),
+    false,
+  );
+  assert.equal(
+    getNextDueDateForCadence({
+      cadence: "monthly",
+      anchorLocalDate: "2026-01-31",
+      currentLocalDate: "2026-03-02",
+      lastRunLocalDate: "2026-03-02",
+    }),
+    "2026-03-31",
   );
 });
 
